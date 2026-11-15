@@ -65,9 +65,11 @@ specification and are covered by tests.
 
 - Sensors are grouped by their supplied names. Median averages the two central
   values for an even count. Standard deviation is the population value (divide
-  by N). Decimal arithmetic uses `BigDecimal`; division and square roots use
-  DECIMAL128 precision. Final statistics use half-up rounding to one decimal
-  place. Results that are integers have no decimal point, including zero.
+  by N). Decimal arithmetic uses `BigDecimal`. Averages divide directly to one decimal
+  place. Standard deviation uses an exact variance fraction, an integer square
+  root, and a squared midpoint comparison to round to the nearest tenth. This
+  avoids losing integer or fractional digits through an intermediate precision
+  limit. Final statistics use half-up rounding to one decimal place. Results that are integers have no decimal point, including zero.
 - Device severity totals include all four severity names, with zero for absent
   severities when device records exist. A device's most frequent severity breaks
   ties using CRITICAL > ERROR > WARN > INFO.
@@ -116,12 +118,12 @@ parallel processing or approximation.
 Verified with a clean build on JDK 17 and JDK 26. The packaged JAR was also
 checked directly on Java 17, including default output paths and error exit codes.
 
-The JUnit 5 suite contains 66 executed cases across parser, classification,
+The JUnit 5 suite contains 69 executed cases across parser, classification,
 aggregation, and application tests. It checks quoted values, malformed lines,
 missing keys, invalid enums and numbers, rounding, population deviation,
 severity ties, percentile boundaries, door-specific denial flags, empty files,
 CLI errors, I/O errors, BOM handling, malformed UTF-8 recovery, numeric resource
-limits, and the assignment's sample input. The sample integration test compares
+limits, high-precision rounding boundaries, and the assignment's sample input. The sample integration test compares
 all three output files against complete expected JSON fixtures. Other tests
 verify that JSON keys are sorted at every nesting level.
 
