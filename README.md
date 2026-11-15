@@ -17,6 +17,11 @@ On Windows, use `mvnw.cmd clean package` for the build. The Maven wrapper downlo
 Maven on its first run, so the first build needs internet access. If Maven is
 already installed, `mvn clean package` works too.
 
+The wrapper pins Maven 3.9.14, which includes fixes for Maven's startup warnings
+on newer JDKs. The executable JAR uses the classpath, so packaging excludes
+dependency module descriptors and manifests while merging their license,
+notice, and service files.
+
 `--file` is required. `--outdir` defaults to the current directory and is created
 if needed. Paths containing spaces must be quoted. Each run replaces
 `sensors.json`, `devices.json`, and `access.json` in the selected directory.
