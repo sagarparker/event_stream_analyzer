@@ -1,7 +1,7 @@
 package com.example.analyzer;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,12 +37,29 @@ public final class SensorAggregator implements Aggregator<SensorReading> {
         var median = size % 2 == 1 ? sorted.get(size / 2)
                 : sorted.get(size / 2 - 1).add(sorted.get(size / 2)).divide(BigDecimal.valueOf(2));
         // Keep the numerator exact so a large offset cannot cancel out a small variance.
-        var variance = n.multiply(squares).subtract(sum.multiply(sum))
-                .divide(n.multiply(n), MathContext.DECIMAL128);
+        var varianceNumerator = n.multiply(squares).subtract(sum.multiply(sum));
         return Map.of("count", size, "minimum", rounded(sorted.get(0)), "median", rounded(median),
-                "average", rounded(sum.divide(n, MathContext.DECIMAL128)),
+                "average", rounded(sum.divide(n, 1, RoundingMode.HALF_UP)),
                 "maximum", rounded(sorted.get(size - 1)),
-                "std_dev", rounded(variance.sqrt(MathContext.DECIMAL128)));
+                "std_dev", standardDeviation(varianceNumerator, BigInteger.valueOf(size).pow(2)));
+    }
+
+    private BigDecimal standardDeviation(BigDecimal numerator, BigInteger denominator) {
+        // sqrt(variance * 100) is the deviation in tenths. Keep it as an exact fraction.
+        var scaled = numerator.movePointRight(2);
+        var dividend = scaled.unscaledValue();
+        if (scaled.scale() >= 0) {
+            denominator = denominator.multiply(BigInteger.TEN.pow(scaled.scale()));
+        } else {
+            dividend = dividend.multiply(BigInteger.TEN.pow(-scaled.scale()));
+        }
+        var tenths = dividend.divide(denominator).sqrt();
+        // Round up exactly when sqrt(dividend / denominator) >= tenths + 1/2.
+        var doubledMidpoint = tenths.shiftLeft(1).add(BigInteger.ONE);
+        if (dividend.shiftLeft(2).compareTo(denominator.multiply(doubledMidpoint.pow(2))) >= 0) {
+            tenths = tenths.add(BigInteger.ONE);
+        }
+        return rounded(new BigDecimal(tenths, 1));
     }
 
     private BigDecimal rounded(BigDecimal value) {

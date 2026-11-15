@@ -58,6 +58,42 @@ class AggregationTest {
         assertEquals(aggregator.result(), aggregator.result());
     }
 
+    @Test void averagesRoundOnceWithoutLosingLargeIntegerOrFractionalDigits() {
+        var aggregator = new SensorAggregator();
+        sensor(aggregator, "p", "100000000000000000000000000000000",
+                "100000000000000000000000000000000.5");
+        sensor(aggregator, "q", "1234567890123456789012345678901234567.89");
+        sensor(aggregator, "negative", "-100000000000000000000000000000000",
+                "-100000000000000000000000000000000.5");
+        assertEquals(new BigDecimal("100000000000000000000000000000000.3"),
+                object(aggregator.result().get("p")).get("average"));
+        assertEquals(new BigDecimal("1234567890123456789012345678901234567.9"),
+                object(aggregator.result().get("q")).get("average"));
+        assertEquals(new BigDecimal("-100000000000000000000000000000000.3"),
+                object(aggregator.result().get("negative")).get("average"));
+    }
+
+    @Test void standardDeviationPreservesLargeIntegerAndFractionalDigits() {
+        var aggregator = new SensorAggregator();
+        sensor(aggregator, "x", "0", "2469135780246913578024691357802469135.78");
+        assertEquals(new BigDecimal("1234567890123456789012345678901234567.9"),
+                object(aggregator.result().get("x")).get("std_dev"));
+    }
+
+    @Test void exactDeviationAndAverageRoundingDistinguishesAdjacentHalfBoundaries() {
+        var aggregator = new SensorAggregator();
+        sensor(aggregator, "tie", "0", "0.1");
+        sensor(aggregator, "below", "0", "0.09999999999999999999999999999999999999999");
+        sensor(aggregator, "above", "0", "0.10000000000000000000000000000000000000001");
+        sensor(aggregator, "thirds", "0", "0", "1");
+        for (String statistic : List.of("average", "std_dev")) {
+            assertEquals(new BigDecimal("0.1"), object(aggregator.result().get("tie")).get(statistic));
+            assertEquals(BigDecimal.ZERO, object(aggregator.result().get("below")).get(statistic));
+            assertEquals(new BigDecimal("0.1"), object(aggregator.result().get("above")).get(statistic));
+        }
+        assertEquals(new BigDecimal("0.5"), object(aggregator.result().get("thirds")).get("std_dev"));
+    }
+
     @Test void deviceCountsAndSeverityTies() {
         var aggregator = new DeviceAggregator();
         for (var severity : Severity.values()) aggregator.accept(new DeviceEvent("all-tied", severity));
