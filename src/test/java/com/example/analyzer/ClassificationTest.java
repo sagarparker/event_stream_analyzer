@@ -63,4 +63,16 @@ class ClassificationTest {
         fields.put("result", "UNKNOWN");
         assertTrue(Classifiers.access(fields).isEmpty());
     }
+    @ParameterizedTest
+    @ValueSource(strings = {"1e1025", "1e-1025", "1e100000", "1e999999999", "1e-999999999", "10e2147483647"})
+    void rejectsUnsafeDecimalScales(String reading) {
+        assertTrue(Classifiers.sensor(Map.of("sensor", "x", "reading", reading)).isEmpty());
+    }
+
+    @Test void decimalLimitsAllowBoundariesAndNormalizeTrailingZeros() {
+        for (String reading : java.util.List.of("1e1024", "1e-1024", "9".repeat(1024), "1.000e-1024")) {
+            assertTrue(Classifiers.sensor(Map.of("sensor", "x", "reading", reading)).isPresent(), reading);
+        }
+        assertTrue(Classifiers.sensor(Map.of("sensor", "x", "reading", "9".repeat(1025))).isEmpty());
+    }
 }

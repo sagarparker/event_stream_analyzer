@@ -23,19 +23,12 @@ class ApplicationTest {
         assertEquals(0, Main.run(new String[]{"--file", "examples/events.txt", "--outdir", temp.toString()},
                 new PrintStream(errors)));
         assertEquals("", errors.toString());
-        var sensors = mapper.readTree(temp.resolve("sensors.json").toFile());
-        assertEquals(2, sensors.path("temperature_celsius").path("count").asInt());
-        assertEquals(23.3, sensors.path("temperature_celsius").path("median").asDouble());
-        assertEquals(1.8, sensors.path("temperature_celsius").path("std_dev").asDouble());
-        assertEquals(45, sensors.path("humidity_percent").path("minimum").asInt());
-        var devices = mapper.readTree(temp.resolve("devices.json").toFile());
-        assertEquals("CRITICAL", devices.path("by_device").path("door-lock-07").path("most_frequent_severity").asText());
-        assertEquals("WARN", devices.path("by_device").path("thermostat-01").path("most_frequent_severity").asText());
-        var door = mapper.readTree(temp.resolve("access.json").toFile()).path("door-A");
-        assertEquals(28, door.path("decision_times").path("50_percentile").asInt());
-        assertEquals(35, door.path("decision_times").path("90_percentile").asInt());
-        assertEquals(3, door.path("results").path("DENIED").asInt());
-        assertEquals("user-42", door.path("flagged_users").get(0).asText());
+        for (String name : List.of("sensors", "devices", "access")) {
+            try (var expected = getClass().getResourceAsStream("/expected/" + name + ".json")) {
+                assertNotNull(expected);
+                assertEquals(mapper.readTree(expected), mapper.readTree(temp.resolve(name + ".json").toFile()), name);
+            }
+        }
     }
 
     @Test void emptyAndInvalidOnlyInputsCreateThreeEmptyObjects() throws Exception {
@@ -100,7 +93,62 @@ class ApplicationTest {
         var errors = new ByteArrayOutputStream();
         assertEquals(1, Main.run(new String[]{"--file", input.toString(), "--outdir", blocked.toString()},
                 new PrintStream(errors)));
-        assertTrue(errors.toString().contains("Error:"));
+        assertTrue(errors.toString().contains("FileAlreadyExistsException"));
+    }
+
+    @Test void malformedUtf8OnlyDropsTheDamagedLine() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        bytes.write("ts=1 sensor=t reading=1\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        bytes.write("ts=2 sensor=t reading=999 msg=\"".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        bytes.write(new byte[]{(byte) 0xff, (byte) 0xfe});
+        bytes.write("\"\r\nts=3 sensor=t reading=3\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Path input = Files.write(temp.resolve("damaged.txt"), bytes.toByteArray());
+        var errors = new ByteArrayOutputStream();
+        assertEquals(0, Main.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
+                new PrintStream(errors)));
+        assertEquals("", errors.toString());
+        var stats = mapper.readTree(temp.resolve("sensors.json").toFile()).path("t");
+        assertEquals(2, stats.path("count").asInt());
+        assertEquals(2, stats.path("average").asInt());
+        assertEquals(0, mapper.readTree(temp.resolve("devices.json").toFile()).size());
+        assertEquals(0, mapper.readTree(temp.resolve("access.json").toFile()).size());
+    }
+
+    @Test void leadingBomPreservesTheFirstRecordAndUnicodeNames() throws Exception {
+        Path input = Files.writeString(temp.resolve("bom.txt"),
+                "\uFEFFts=1 sensor=温度 reading=1\nts=2 sensor=温度 reading=3\n");
+        var errors = new ByteArrayOutputStream();
+        assertEquals(0, Main.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
+                new PrintStream(errors)));
+        assertEquals("", errors.toString());
+        assertEquals(2, mapper.readTree(temp.resolve("sensors.json").toFile()).path("温度").path("count").asInt());
+    }
+
+    @Test void extremeDecimalsAreSkippedWithoutLosingValidRecords() throws Exception {
+        var input = Files.writeString(temp.resolve("numbers.txt"), """
+                ts=1 sensor=t reading=1e999999999
+                ts=2 sensor=t reading=1e-999999999
+                ts=3 sensor=t reading=10e2147483647
+                ts=4 sensor=t reading=1e100000
+                ts=5 sensor=t reading=2
+                ts=6 sensor=t reading=4
+                """);
+        var errors = new ByteArrayOutputStream();
+        assertEquals(0, Main.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
+                new PrintStream(errors)));
+        assertEquals("", errors.toString());
+        var stats = mapper.readTree(temp.resolve("sensors.json").toFile()).path("t");
+        assertEquals(2, stats.path("count").asInt());
+        assertEquals(3, stats.path("average").asInt());
+        assertEquals(1, stats.path("std_dev").asInt());
+    }
+
+    @Test void jsonKeysAreSortedAtEveryNestingLevel() throws Exception {
+        var writer = new JsonResultWriter();
+        writer.write(temp, "sorted", Map.of("z", 1, "a", Map.of("y", 2, "b", 3)));
+        String json = Files.readString(temp.resolve("sorted.json"));
+        assertTrue(json.indexOf("\"a\"") < json.indexOf("\"z\""));
+        assertTrue(json.indexOf("\"b\"") < json.indexOf("\"y\""));
     }
 
     @Test void parserAndWriterStrategiesCanBeReplaced() throws Exception {
