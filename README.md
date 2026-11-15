@@ -26,7 +26,7 @@ notice, and service files.
 if needed. Paths containing spaces must be quoted. Each run replaces
 `sensors.json`, `devices.json`, and `access.json` in the selected directory.
 All three files are written, including `{}` for types with no valid records.
-Output is UTF-8 JSON with two-space indentation and a final newline.
+Output is UTF-8 JSON with two-space indentation, sorted object keys, and a final newline.
 
 Missing inputs, invalid arguments, and I/O failures produce an error on stderr
 and exit with status 1. Successful processing exits with status 0. Bad event lines
@@ -41,12 +41,20 @@ Escaped quotes are outside the assignment's input grammar. Extra fields are
 ignored after the entire line has passed syntax validation. Timestamps are
 required first but their format is not validated or used in calculations.
 
+Input is UTF-8; a leading byte-order mark (BOM) is accepted. Malformed UTF-8
+sequences are replaced internally with a NUL marker, and the entire affected
+line is skipped. Literal NUL-containing lines are also treated as corrupted.
+Later valid lines are still processed, including when the input uses CRLF.
+
 The parser rejects malformed field syntax, unterminated quotes, duplicate keys,
 and empty timestamps. Classification rejects missing or blank required values,
 invalid numbers, unknown severity levels, and unknown access results. Empty
 quoted values are allowed for unused fields. Severity and result names are case
 sensitive. Sensor readings accept decimal and scientific notation, including
-signed numbers, but reject NaN and infinity. Access durations must be integers;
+signed numbers, but reject NaN and infinity. After removing trailing zeros,
+sensor values must have at most 1024 significant digits and a decimal scale
+between -1024 and 1024 (inclusive). Values outside these resource limits are
+skipped to keep arithmetic and output sizes bounded. Access durations must be integers;
 signed values are accepted because the specification does not impose a range.
 They use `BigInteger` to avoid truncating large durations.
 
@@ -76,15 +84,16 @@ implementation follows the written rule and writes `21` and `5`.
 
 ## Design
 
-The design report is [docs/design.pdf](docs/design.pdf). Its UML diagram is
+The design report is [docs/design.pdf](docs/design.pdf). Its UML diagrams are
 rendered from [docs/class-diagram.puml](docs/class-diagram.puml) with PlantUML;
-the rendered image is [docs/class-diagram.png](docs/class-diagram.png).
+the rendered images show [application structure](docs/class-diagram.png) and
+[typed record dependencies](docs/record-types.png).
 
 `Main.createAnalyzer()` registers parser, processor, and writer dependencies.
 `Analyzer` reads one line at a time and passes parsed fields down an ordered
 Chain of Responsibility. Each `RecordProcessor<T>` combines a classification
 function with a typed aggregator. The first processor to accept a line consumes
-it. `LineParser`, `RecordClassifier<T>`, and `ResultWriter` provide Strategy
+it. `LineParser`, `RecordClassifier<T>`, `Aggregator<T>`, and `ResultWriter` provide Strategy
 interfaces. Parsing, classification, aggregation, and serialization are separate.
 
 The design report explains the costs of these patterns and the exact changes
@@ -107,12 +116,14 @@ parallel processing or approximation.
 Verified with a clean build on JDK 17 and JDK 26. The packaged JAR was also
 checked directly on Java 17, including default output paths and error exit codes.
 
-The JUnit 5 suite contains 55 executed cases across parser, classification,
+The JUnit 5 suite contains 66 executed cases across parser, classification,
 aggregation, and application tests. It checks quoted values, malformed lines,
 missing keys, invalid enums and numbers, rounding, population deviation,
 severity ties, percentile boundaries, door-specific denial flags, empty files,
-CLI errors, I/O errors, and the assignment's sample input. Integration tests
-parse the resulting JSON instead of relying on object key order.
+CLI errors, I/O errors, BOM handling, malformed UTF-8 recovery, numeric resource
+limits, and the assignment's sample input. The sample integration test compares
+all three output files against complete expected JSON fixtures. Other tests
+verify that JSON keys are sorted at every nesting level.
 
 To regenerate the diagram, install PlantUML or download its JAR, then run:
 

@@ -1,7 +1,7 @@
 """Rebuild design.pdf from the text below and the PlantUML-rendered diagram."""
 from pathlib import Path
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A3, letter, landscape
+from reportlab.lib.pagesizes import letter, landscape
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import (
     BaseDocTemplate, PageTemplate, Frame, Paragraph, Spacer, PageBreak,
@@ -34,7 +34,7 @@ def template(name, size):
 
 doc = BaseDocTemplate(str(ROOT / 'design.pdf'), pagesize=letter,
                       title='Event Stream Analyzer: Design', author='')
-doc.addPageTemplates([template('text', letter), template('diagram', landscape(A3))])
+doc.addPageTemplates([template('text', letter), template('diagram', landscape(letter))])
 story = []
 
 
@@ -52,7 +52,7 @@ h('Problem statement')
 p('A building event file mixes measurements, device alerts, and badge attempts. The program must separate valid records, skip damaged lines without interrupting the run, and summarize each type in its own JSON file. A reading belongs to a sensor name, an alert to a device and severity, and an access attempt to a door. Each group needs different statistics. The CLI must also handle missing input and filesystem failures clearly.')
 p('The implementation targets Java 17 and uses Jackson only for JSON output. Main assembles the application; Analyzer streams the file; the parser, classifiers, aggregators, and writer each handle one stage. JUnit 5 tests exercise those stages separately and together.')
 h('Pattern 1: Strategy')
-p('LineParser and ResultWriter define interchangeable input and output behavior. KeyValueLineParser and JsonResultWriter are the current implementations. RecordClassifier&lt;T&gt; is a third strategy interface: Main supplies Classifiers method references to typed processors. Analyzer receives these collaborators through its constructor.')
+p('LineParser and ResultWriter define interchangeable input and output behavior. KeyValueLineParser and JsonResultWriter are the current implementations. RecordClassifier&lt;T&gt; supplies validation and construction through Classifiers method references. Aggregator&lt;T&gt; supplies the per-type summary strategy. Constructor injection keeps each processor independent of those implementations.')
 p('A direct call to a concrete parser and serializer would require fewer interfaces today. Strategy fits here because adding input and output formats is an explicit requirement. A JSON Lines parser can return the same field map, and an additional writer can consume the same result maps. Unit tests can substitute small in-memory implementations.')
 p('The cost is more interfaces and constructor wiring. The shared map contracts also need discipline: input values must stay strings, while output maps contain nested maps, lists, and numbers. That output structure is flexible but less type-safe than dedicated response classes. CSV will need an explicit flattening policy for nested data.')
 h('Pattern 2: Chain of Responsibility')
@@ -60,28 +60,35 @@ p('Analyzer traverses an ordered list of RecordProcessor&lt;?&gt; handlers. Each
 p('A switch or growing if/else block would be shorter for three fixed record types. The chain keeps dispatch unchanged when another type is added and keeps type-specific validation out of Analyzer. Generics ensure a processor passes its classifier result to the matching aggregator.')
 p('The trade-off is order dependence: overlapping valid records go to the first matching handler. Each line can visit every classifier, and a new handler must be registered deliberately. The order is documented and tested. This is a small synchronous chain, so a separate handler superclass or linked-chain builder would add little value.')
 
-story.extend([NextPageTemplate('diagram'), PageBreak()])
-p('UML class diagram', 'TitleLocal')
-p('Generated with PlantUML from docs/class-diagram.puml. Names match the Java implementation. Strategy roles and the ordered handler chain are labeled explicitly.', 'Body')
-img = Image(str(ROOT / 'class-diagram.png'))
-width, height = landscape(A3)
-scale = min((width - 84) / img.imageWidth, (height - 165) / img.imageHeight)
-img.drawWidth = img.imageWidth * scale
-img.drawHeight = img.imageHeight * scale
-story.append(img)
+for title, filename, caption in [
+    ('UML: application structure', 'class-diagram.png',
+     'PlantUML overview: injected collaborators, Strategy interfaces, and the ordered handler chain.'),
+    ('UML: record implementations', 'record-types.png',
+     'PlantUML detail: explicit creation and consumption dependencies, aggregation strategies, and owned door state.'),
+]:
+    story.extend([NextPageTemplate('diagram'), PageBreak()])
+    p(title, 'TitleLocal')
+    p(caption, 'SmallLocal')
+    img = Image(str(ROOT / filename))
+    width, height = landscape(letter)
+    scale = min((width - 84) / img.imageWidth, (height - 165) / img.imageHeight)
+    img.drawWidth = img.imageWidth * scale
+    img.drawHeight = img.imageHeight * scale
+    story.append(img)
 
 story.extend([NextPageTemplate('text'), PageBreak()])
 p('Extension plan and behavior', 'TitleLocal')
 h('Network Logs: a new record type')
-p('Add a NetworkLog record with bytesIn, bytesOut, and interfaceName fields. Add a NetworkLogClassifier implementing RecordClassifier&lt;NetworkLog&gt; and a NetworkLogAggregator implementing Aggregator&lt;NetworkLog&gt;. Validate the three input keys and define the requested per-interface summary in the new classes. Modify only Main.createAnalyzer() to register a RecordProcessor named network with those collaborators, after the existing handlers. JsonResultWriter will create network.json automatically. Add classifier, aggregator, and mixed-input integration tests; neither Analyzer nor existing record logic needs changes.')
+p('Add NetworkLog, NetworkLogClassifier implementing RecordClassifier&lt;NetworkLog&gt;, and NetworkLogAggregator implementing Aggregator&lt;NetworkLog&gt;. Validate bytes_in, bytes_out, and interface in the new classifier. Register a network RecordProcessor in Main.createAnalyzer(); JsonResultWriter will create network.json automatically. Give it priority over device events if network lines may also carry severity and device. Separate classifier classes and current static method references both satisfy the same interface. Add classifier, aggregator, and mixed-input tests.')
 h('JSON Lines: a new input format')
-p('Add JsonLinesParser implementing LineParser, using the existing Jackson dependency. Parse one JSON object per line, convert scalar values into the same string map, and return Optional.empty() for malformed objects, duplicate keys, or unsupported nested values. Classification still validates required fields. Replace the parser registration in Main.createAnalyzer(), or add a format option in Main if both input formats must be selectable. No classifier or aggregator changes are needed. Test numbers, quoted text, invalid JSON, and schema mismatches.')
+p('Add JsonLinesParser implementing LineParser, using Jackson to turn one JSON object into the same scalar string map. Return Optional.empty() for malformed JSON, duplicate keys, or nested values. Replace the parser registration in Main.createAnalyzer(), adding a CLI format option in Main only if both formats must be selectable. Existing classifiers and aggregators stay unchanged. Test numbers, text, invalid JSON, and missing required fields.')
 h('CSV alongside JSON: a new output format')
-p('Add CsvResultWriter implementing ResultWriter and register it alongside JsonResultWriter in Main.createAnalyzer(). Use one generic long-form schema, group,path,value, so nested summaries have a defined representation without changing aggregators. Encode object keys as JSON Pointer path segments (~ becomes ~0 and / becomes ~1); use array indices for user lists. Quote CSV fields containing commas, quotes, or newlines, doubling embedded quotes. Use explicit empty-container markers to preserve empty lists and objects, and write headers for empty summaries. JsonResultWriter continues producing JSON. Add escaping, flattening, empty-output, and dual-writer integration tests. If users need a format selector, only CLI parsing and registration in Main change.')
+p('Add CsvResultWriter implementing ResultWriter and register it alongside JsonResultWriter in Main.createAnalyzer(). Flatten summaries into group,path,value rows. Use escaped JSON Pointer paths for object keys and indices for list entries. Quote fields containing commas, quotes, or newlines and double embedded quotes. Define empty-container markers and emit headers for empty summaries. Add escaping, flattening, empty-output, and dual-writer tests. Aggregators and traversal need no changes; a format selector would change only CLI parsing and registration in Main.')
 p('These extensions change composition at the entry point and add implementations of existing contracts. Their behavior belongs in new classes, leaving the existing parsing, classification, aggregation, and traversal logic intact.', 'SmallLocal')
 h('Calculation and validation decisions')
 p('Sensors use decimal arithmetic and population variance: (N * sum(x squared) - sum(x) squared) / N squared. The numerator is exact; division and square root use DECIMAL128. Final statistics round half-up to one decimal place, with integral values serialized without a decimal point. An even sensor median averages both central values. Access percentiles instead use nearest-rank index ceil(p*N/100)-1, computed with integer arithmetic.')
-p('The parser validates the whole line, requires ts first, rejects duplicate keys, and allows unused empty quoted fields. Required classification values must be nonblank. Access durations accept signed integers because the assignment sets no lower bound. Empty record types produce {}. Exact medians and percentiles retain measurements in memory and sort each group at output, trading memory and sorting time for exact results. Device counts and denial counters retain only grouping state.')
+p('The parser requires ts first and rejects malformed fields and duplicate keys. Main replaces invalid UTF-8 with a NUL marker; Analyzer discards NUL-containing lines and removes a BOM only at the start of the file. Sensor values normalize trailing zeros and must have at most 1024 significant digits and scale between -1024 and 1024. These explicit resource limits prevent pathological exponents from crashing arithmetic or creating enormous output. Access durations remain signed integers. Empty types produce {}; JSON keys are sorted.')
+p('Exact medians and percentiles retain measurements and sort each group at output. Device totals and denied-user counters retain only grouping state. Summary maps trade compile-time schema checks for one writer contract shared across record types.', 'SmallLocal')
 p('Tests cover parsing, each classifier and aggregator, numerical edges, malformed lines, precedence, empty output, the sample file, CLI errors, writer failures, and injected strategies. File reads finish before output writing starts; output writes are sequential and are not an atomic transaction.', 'SmallLocal')
 doc.build(story)
 print(ROOT / 'design.pdf')
