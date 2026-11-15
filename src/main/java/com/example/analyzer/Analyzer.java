@@ -17,10 +17,19 @@ public final class Analyzer {
         this.writers = List.copyOf(writers);
     }
 
+    /** Accumulates records without closing the caller's reader; skips NUL-marked damaged lines. */
     public void analyze(Reader input) throws IOException {
         var reader = input instanceof BufferedReader buffered ? buffered : new BufferedReader(input);
         String line;
+        boolean firstLine = true;
         while ((line = reader.readLine()) != null) {
+            if (firstLine && line.startsWith("\uFEFF")) {
+                line = line.substring(1);
+            }
+            firstLine = false;
+            if (line.indexOf('\u0000') >= 0) {
+                continue;
+            }
             var fields = parser.parse(line);
             if (fields.isPresent()) {
                 for (var processor : processors) {

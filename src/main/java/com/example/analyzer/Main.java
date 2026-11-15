@@ -1,8 +1,10 @@
 package com.example.analyzer;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.CodingErrorAction;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -49,14 +51,21 @@ public final class Main {
                 throw new IllegalArgumentException("Input file does not exist or is not a regular file: " + input);
             }
             var analyzer = createAnalyzer();
-            try (var reader = Files.newBufferedReader(input, StandardCharsets.UTF_8)) {
+            // A NUL marks decoding damage so Analyzer can discard only that line.
+            var decoder = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(CodingErrorAction.REPLACE)
+                    .replaceWith("\u0000");
+            try (var reader = new InputStreamReader(Files.newInputStream(input), decoder)) {
                 analyzer.analyze(reader);
             }
             analyzer.writeResults(Path.of(options.getOrDefault("--outdir", ".")));
             return 0;
         } catch (InvalidPathException e) {
             error.println("Error: Invalid path: " + e.getInput());
-        } catch (IllegalArgumentException | IOException | SecurityException e) {
+        } catch (IOException e) {
+            error.println("Error: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        } catch (IllegalArgumentException | ArithmeticException | SecurityException e) {
             error.println("Error: " + e.getMessage());
         }
         error.println("Usage: java -jar analyzer.jar --file <filename.txt> [--outdir <directory>]");
