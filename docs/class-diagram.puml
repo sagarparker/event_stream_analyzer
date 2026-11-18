@@ -1,0 +1,103 @@
+@startuml
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 14
+skinparam packageStyle rectangle
+hide empty members
+
+title Event Stream Analyzer - implemented classes and pattern roles
+
+class Main {
+  +main(args: String[]): void
+  ~run(args, error): int
+  ~createAnalyzer(): Analyzer
+}
+class Analyzer <<Chain of Responsibility: client>> {
+  +analyze(input: Reader): void
+  +writeResults(directory: Path): void
+}
+interface LineParser <<Strategy>> {
+  +parse(line: String): Optional<Map>
+}
+class KeyValueLineParser
+interface ResultWriter <<Strategy>> {
+  +write(directory, name, result): void
+}
+class JsonResultWriter
+class "RecordProcessor<T>" as Processor <<Chain: handler>> {
+  +process(fields: Map): boolean
+  +result(): Map
+  +outputName(): String
+}
+interface "RecordClassifier<T>" as Classifier <<Strategy>> {
+  +classify(fields: Map): Optional<T>
+}
+interface "Aggregator<T>" as Aggregator {
+  +accept(record: T): void
+  +result(): Map
+}
+class Classifiers <<static classifier strategies>> {
+  +sensor(fields): Optional<SensorReading>
+  +device(fields): Optional<DeviceEvent>
+  +access(fields): Optional<AccessRecord>
+}
+class SensorAggregator {
+  +accept(record: SensorReading): void
+}
+class DeviceAggregator {
+  +accept(record: DeviceEvent): void
+}
+class AccessAggregator {
+  +accept(record: AccessRecord): void
+}
+class "AccessAggregator.DoorStats" as DoorStats
+package "EventRecords: value types" {
+class "EventRecords.SensorReading" as SensorReading <<record>> {
+  sensor: String
+  reading: BigDecimal
+}
+class "EventRecords.DeviceEvent" as DeviceEvent <<record>> {
+  device: String
+  severity: Severity
+}
+class "EventRecords.AccessRecord" as AccessRecord <<record>> {
+  user: String
+  door: String
+  result: AccessResult
+  durationMs: BigInteger
+}
+enum "EventRecords.Severity" as Severity {
+  CRITICAL
+  ERROR
+  WARN
+  INFO
+}
+enum "EventRecords.AccessResult" as AccessResult {
+  GRANTED
+  DENIED
+}
+}
+Main ..> Analyzer : constructs and runs
+Analyzer o-- "1" LineParser
+Analyzer *-- "0..* ordered" Processor : first match stops traversal
+Analyzer o-- "1..*" ResultWriter
+KeyValueLineParser ..|> LineParser
+JsonResultWriter ..|> ResultWriter
+Processor o-- "1" Classifier
+Processor *-- "1" Aggregator
+Classifiers ..> Classifier : method references implement
+SensorAggregator ..|> Aggregator : T = SensorReading
+DeviceAggregator ..|> Aggregator : T = DeviceEvent
+AccessAggregator ..|> Aggregator : T = AccessRecord
+AccessAggregator *-- "0..* per door" DoorStats
+DeviceEvent --> Severity
+AccessRecord --> AccessResult
+legend bottom
+  Hollow triangle on dashed line = interface implementation
+  Filled diamond = owned state; hollow diamond = injected collaborator
+  Dashed arrow = dependency; solid arrow = record field type
+  EventRecords is a namespace holding the three records and two enums.
+endlegend
+@enduml
