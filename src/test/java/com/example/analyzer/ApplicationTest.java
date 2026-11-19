@@ -20,7 +20,7 @@ class ApplicationTest {
 
     @Test void sampleEndToEnd() throws Exception {
         var errors = new ByteArrayOutputStream();
-        assertEquals(0, Main.run(new String[]{"--file", "examples/events.txt", "--outdir", temp.toString()},
+        assertEquals(0, EventStreamAnalyzer.run(new String[]{"--file", "examples/events.txt", "--outdir", temp.toString()},
                 new PrintStream(errors)));
         assertEquals("", errors.toString());
         for (String name : List.of("sensors", "devices", "access")) {
@@ -33,7 +33,7 @@ class ApplicationTest {
 
     @Test void emptyAndInvalidOnlyInputsCreateThreeEmptyObjects() throws Exception {
         for (String input : List.of("", "broken\nts=now sensor=x reading=abc\n")) {
-            var analyzer = Main.createAnalyzer();
+            var analyzer = EventStreamAnalyzer.createAnalyzer();
             analyzer.analyze(new StringReader(input));
             analyzer.writeResults(temp);
             for (String name : List.of("sensors", "devices", "access")) {
@@ -43,7 +43,7 @@ class ApplicationTest {
     }
 
     @Test void firstValidClassificationWinsAndInvalidCandidateFallsThrough() throws Exception {
-        var analyzer = Main.createAnalyzer();
+        var analyzer = EventStreamAnalyzer.createAnalyzer();
         analyzer.analyze(new StringReader("ts=n sensor=x reading=1 severity=INFO device=d\n"
                 + "ts=n sensor=x reading=bad severity=ERROR device=d\n"));
         analyzer.writeResults(temp);
@@ -54,7 +54,7 @@ class ApplicationTest {
     }
 
     @Test void outputHasTwoSpaceIndentationAndIntegralSensorValues() throws Exception {
-        var analyzer = Main.createAnalyzer();
+        var analyzer = EventStreamAnalyzer.createAnalyzer();
         analyzer.analyze(new StringReader("ts=n sensor=x reading=40.0\n"));
         analyzer.writeResults(temp.resolve("nested"));
         var json = Files.readString(temp.resolve("nested/sensors.json"));
@@ -74,7 +74,7 @@ class ApplicationTest {
     @ParameterizedTest @MethodSource("badArguments")
     void badCliArgumentsReturnError(String[] args) {
         var errors = new ByteArrayOutputStream();
-        assertNotEquals(0, Main.run(args, new PrintStream(errors)));
+        assertNotEquals(0, EventStreamAnalyzer.run(args, new PrintStream(errors)));
         assertTrue(errors.toString().contains("Error:"));
         assertTrue(errors.toString().contains("Usage:"));
     }
@@ -82,7 +82,7 @@ class ApplicationTest {
     @Test void missingInputAndDirectoryInputAreErrors() {
         for (Path input : List.of(temp.resolve("missing.txt"), temp)) {
             var errors = new ByteArrayOutputStream();
-            assertEquals(1, Main.run(new String[]{"--file", input.toString()}, new PrintStream(errors)));
+            assertEquals(1, EventStreamAnalyzer.run(new String[]{"--file", input.toString()}, new PrintStream(errors)));
             assertTrue(errors.toString().contains("not a regular file"));
         }
     }
@@ -91,7 +91,7 @@ class ApplicationTest {
         var input = Files.writeString(temp.resolve("input.txt"), "");
         var blocked = Files.writeString(temp.resolve("blocked"), "file");
         var errors = new ByteArrayOutputStream();
-        assertEquals(1, Main.run(new String[]{"--file", input.toString(), "--outdir", blocked.toString()},
+        assertEquals(1, EventStreamAnalyzer.run(new String[]{"--file", input.toString(), "--outdir", blocked.toString()},
                 new PrintStream(errors)));
         assertTrue(errors.toString().contains("FileAlreadyExistsException"));
     }
@@ -104,7 +104,7 @@ class ApplicationTest {
         bytes.write("\"\r\nts=3 sensor=t reading=3\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         Path input = Files.write(temp.resolve("damaged.txt"), bytes.toByteArray());
         var errors = new ByteArrayOutputStream();
-        assertEquals(0, Main.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
+        assertEquals(0, EventStreamAnalyzer.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
                 new PrintStream(errors)));
         assertEquals("", errors.toString());
         var stats = mapper.readTree(temp.resolve("sensors.json").toFile()).path("t");
@@ -118,7 +118,7 @@ class ApplicationTest {
         Path input = Files.writeString(temp.resolve("bom.txt"),
                 "\uFEFFts=1 sensor=温度 reading=1\nts=2 sensor=温度 reading=3\n");
         var errors = new ByteArrayOutputStream();
-        assertEquals(0, Main.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
+        assertEquals(0, EventStreamAnalyzer.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
                 new PrintStream(errors)));
         assertEquals("", errors.toString());
         assertEquals(2, mapper.readTree(temp.resolve("sensors.json").toFile()).path("温度").path("count").asInt());
@@ -134,7 +134,7 @@ class ApplicationTest {
                 ts=6 sensor=t reading=4
                 """);
         var errors = new ByteArrayOutputStream();
-        assertEquals(0, Main.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
+        assertEquals(0, EventStreamAnalyzer.run(new String[]{"--file", input.toString(), "--outdir", temp.toString()},
                 new PrintStream(errors)));
         assertEquals("", errors.toString());
         var stats = mapper.readTree(temp.resolve("sensors.json").toFile()).path("t");

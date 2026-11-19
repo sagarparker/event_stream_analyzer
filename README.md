@@ -34,7 +34,7 @@ denials at the same door. Severity ties use CRITICAL > ERROR > WARN > INFO.
 Parsing, classification, aggregation, and output have separate responsibilities.
 Strategy interfaces allow different parsers, aggregators, and writers. An ordered
 Chain of Responsibility dispatches each record to a matching processor.
-`Main.createAnalyzer()` registers these components.
+`EventStreamAnalyzer.createAnalyzer()` registers these components.
 
 The [design report](docs/design.pdf) explains the pattern choices, trade-offs,
 and extensions for Network Logs, JSON Lines, and CSV. The two UML diagrams are
@@ -46,7 +46,7 @@ Requires JDK 17 or newer. The Maven wrapper downloads Maven on its first run.
 
 ```sh
 ./mvnw clean package
-java -jar target/analyzer.jar --file examples/events.txt --outdir results
+java -jar target/Sagar_Parker_EventStreamAnalyzer.jar --file examples/events.txt --outdir results
 ```
 
 On Windows, build with `mvnw.cmd clean package`.

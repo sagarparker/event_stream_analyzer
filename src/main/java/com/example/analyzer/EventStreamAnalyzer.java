@@ -12,8 +12,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
-public final class Main {
-    private Main() { }
+public final class EventStreamAnalyzer {
+    private EventStreamAnalyzer() { }
 
     public static void main(String[] args) {
         System.exit(run(args, System.err));
@@ -68,7 +68,7 @@ public final class Main {
         } catch (IllegalArgumentException | ArithmeticException | SecurityException e) {
             error.println("Error: " + e.getMessage());
         }
-        error.println("Usage: java -jar analyzer.jar --file <filename.txt> [--outdir <directory>]");
+        error.println("Usage: java -jar Sagar_Parker_EventStreamAnalyzer.jar --file <filename.txt> [--outdir <directory>]");
         return 1;
     }
 }
