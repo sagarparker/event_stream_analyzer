@@ -8,7 +8,7 @@ skinparam packageStyle rectangle
 hide empty members
 
 title Application wiring and pattern roles
-class Main {
+class EventStreamAnalyzer {
   +main(args: String[]): void
   ~run(args, error): int
   ~createAnalyzer(): Analyzer
@@ -38,7 +38,7 @@ interface "Aggregator<T>" as Aggregator <<Strategy>> {
   +result(): Map
 }
 class Classifiers <<classifier strategies>>
-Main ..> Analyzer : constructs and runs
+EventStreamAnalyzer ..> Analyzer : constructs and runs
 Analyzer o-- "1" LineParser
 Analyzer o-- "0..* ordered" Processor
 Analyzer o-- "1..*" ResultWriter
